@@ -26,6 +26,24 @@ function loadState() {
 }
 function saveState(s) { fs.writeFileSync(STATE_FILE, JSON.stringify(s, null, 2), 'utf8'); }
 function addMinutesIso(mins) { const d = new Date(); d.setMinutes(d.getMinutes() + mins); return d.toISOString(); }
+function parseDurationToMinutes(text) {
+  // принимает: "60", "15m", "2h", "1d"
+  const s = String(text || '').trim().toLowerCase();
+  if (!s) return null;
+
+  const m = s.match(/^(\d+)\s*([mhd])?$/);
+  if (!m) return null;
+
+  const n = Number(m[1]);
+  const unit = m[2] || 'm';
+  if (!Number.isFinite(n) || n <= 0) return null;
+
+  if (unit === 'm') return n;
+  if (unit === 'h') return n * 60;
+  if (unit === 'd') return n * 1440;
+  return null;
+}
+
 
 let state = loadState();
 
@@ -95,9 +113,12 @@ bot.command('open', async (ctx) => {
 
 bot.command('close', async (ctx) => {
   if (!isAdmin(ctx)) return ctx.reply('nope');
+
+  // /close 60  | /close 15m | /close 2h | /close 1d
   const parts = (ctx.message?.text || '').trim().split(/\s+/);
-  const mins = Number(parts[1] || '180');
-  const safeMins = Number.isFinite(mins) && mins > 0 ? Math.min(mins, 24 * 60) : 180;
+  const minsParsed = parseDurationToMinutes(parts[1]);
+  const mins = minsParsed ?? 180;
+  const safeMins = Math.min(Math.max(1, mins), 24 * 60);
 
   state.isOpen = false;
   state.reopenAt = addMinutesIso(safeMins);
@@ -106,6 +127,24 @@ bot.command('close', async (ctx) => {
 
   await ctx.reply(`status: CLOSED\nwindow: ${state.windowId}\nreopens in: ${safeMins} min\nreopenAt: ${state.reopenAt}`);
 });
+
+bot.command('setwindow', async (ctx) => {
+  if (!isAdmin(ctx)) return ctx.reply('nope');
+  const parts = (ctx.message?.text || '').trim().split(/\s+/);
+  const n = Number(parts[1]);
+  if (!Number.isFinite(n) || n < 1) return ctx.reply('usage: /setwindow 1');
+  state.windowId = Math.floor(n);
+  saveState(state);
+  ctx.reply(`ok. window: ${state.windowId}`);
+});
+
+bot.command('resetwindows', async (ctx) => {
+  if (!isAdmin(ctx)) return ctx.reply('nope');
+  state.windowId = 1;
+  saveState(state);
+  ctx.reply('ok. window reset to 1');
+});
+
 
 bot.launch();
 
